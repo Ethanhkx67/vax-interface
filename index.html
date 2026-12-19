@@ -73,6 +73,14 @@
     text-shadow:0 0 8px rgba(218,160,255,.45);
   }
   .arrow { color:#8d8498; font-size:13px; }
+  .online-action {
+    color:#c78aff; font-size:14px; line-height:1;
+    transition:transform .16s ease, color .16s ease, text-shadow .16s ease;
+  }
+  .item.selected .online-action {
+    color:#fff; transform:translateX(2px);
+    text-shadow:0 0 8px rgba(205,145,255,.7);
+  }
   .item.selected .arrow { color:white; }
   .footer {
     height:27px; display:flex; align-items:center; justify-content:space-between;
@@ -183,43 +191,81 @@
     Bypasses: ["Aperçu visuel uniquement", "Aucun contournement actif"],
     Settings: ["Interface Scale", "Animation", "Accent Color", "Keyboard Controls", "About VAX"]
   };
-  // Options purement visuelles : aucun effet sur le jeu.
+
   const selfOptions = [
     { label: "God Mode", enabled: false },
     { label: "Invisibility", enabled: false }
   ];
-  let tabIndex = 0, selected = 0, inSelfOptions = false;
+  const onlinePlayers = Array.from({ length: 6 }, () => ({ label: "Test", enabled: false }));
+  const onlineTabs = ["Players", "Options"];
+
+  let tabIndex = 0;
+  let selected = 0;
+  let view = "main"; // main | self | online
+  let onlineTabIndex = 0;
+
   const list = document.getElementById("list");
   const page = document.getElementById("page");
   const subbar = document.getElementById("subbar");
   const content = document.getElementById("content");
   const toast = document.getElementById("toast");
+  const topTabs = [...document.querySelectorAll(".top-tab")];
   let toastTimer;
 
-  function render() {
-    const tab = tabs[tabIndex];
-    const items = inSelfOptions ? selfOptions : entries[tab];
-    subbar.textContent = inSelfOptions ? "Self Options" : tab;
-    document.querySelectorAll(".top-tab").forEach((el, i) => el.classList.toggle("active", i === tabIndex));
-    list.innerHTML = "";
+  function setTopTabs(labels) {
+    topTabs.forEach((el, i) => {
+      el.textContent = labels[i] || "";
+      el.style.display = labels[i] ? "" : "none";
+      el.classList.toggle("active", i === (view === "online" ? onlineTabIndex : tabIndex));
+    });
+  }
 
+  function currentItems() {
+    if (view === "self") return selfOptions;
+    if (view === "online") return onlineTabIndex === 0 ? onlinePlayers : ["Kill Player", "Teleport to Player"];
+    return entries[tabs[tabIndex]];
+  }
+
+  function render() {
+    const items = currentItems();
+    const isToggleView = view === "self" || (view === "online" && onlineTabIndex === 0);
+    const isButtonView = view === "online" && onlineTabIndex === 1;
+
+    if (view === "self") {
+      subbar.textContent = "Self Options";
+      setTopTabs(tabs);
+    } else if (view === "online") {
+      subbar.textContent = onlineTabs[onlineTabIndex];
+      setTopTabs(onlineTabs);
+    } else {
+      subbar.textContent = tabs[tabIndex];
+      setTopTabs(tabs);
+    }
+
+    list.innerHTML = "";
     items.forEach((item, i) => {
       const row = document.createElement("div");
-      row.className = (inSelfOptions ? "option-row" : "item") + (i === selected ? " selected" : "");
+      row.className = (isToggleView ? "option-row" : "item") + (i === selected ? " selected" : "");
+
       const name = document.createElement("span");
-      name.textContent = inSelfOptions ? item.label : item;
+      name.textContent = isToggleView ? item.label : item;
       row.appendChild(name);
 
-      if (inSelfOptions) {
+      if (isToggleView) {
         const toggle = document.createElement("span");
         toggle.className = "toggle" + (item.enabled ? " on" : "");
         toggle.setAttribute("aria-label", item.label + (item.enabled ? " activé" : " désactivé"));
         row.appendChild(toggle);
+      } else if (isButtonView) {
+        const action = document.createElement("span");
+        action.className = "online-action";
+        action.textContent = "›";
+        row.appendChild(action);
       } else {
         const arrow = document.createElement("span");
         arrow.className = "arrow";
-        arrow.textContent = (tab === "Main" || (tab === "Settings" && i !== 4)) ? "›" : "";
-        row.append(name, arrow);
+        arrow.textContent = (tabs[tabIndex] === "Main" || (tabs[tabIndex] === "Settings" && i !== 4)) ? "›" : "";
+        row.appendChild(arrow);
       }
       list.appendChild(row);
     });
@@ -231,53 +277,118 @@
     void content.offsetWidth;
     content.classList.add(direction < 0 ? "bump-up" : "bump-down");
   }
+
   function move(delta) {
-    const items = inSelfOptions ? selfOptions : entries[tabs[tabIndex]];
+    const items = currentItems();
     const next = Math.max(0, Math.min(items.length - 1, selected + delta));
-    if (next !== selected) { selected = next; animate(delta); render(); }
+    if (next !== selected) {
+      selected = next;
+      animate(delta);
+      render();
+    }
   }
+
   function switchTab(delta) {
-    inSelfOptions = false;
+    if (view === "online") {
+      onlineTabIndex = (onlineTabIndex + delta + onlineTabs.length) % onlineTabs.length;
+      selected = 0;
+      render();
+      return;
+    }
+    if (view === "self") return;
     tabIndex = (tabIndex + delta + tabs.length) % tabs.length;
     selected = 0;
     render();
   }
+
   function toggleSelected() {
-    if (!inSelfOptions) return;
-    selfOptions[selected].enabled = !selfOptions[selected].enabled;
+    const items = view === "self" ? selfOptions : onlinePlayers;
+    if (view !== "self" && !(view === "online" && onlineTabIndex === 0)) return;
+
+    items[selected].enabled = !items[selected].enabled;
     render();
+
     const toggle = list.querySelectorAll(".toggle")[selected];
     if (toggle) {
-      toggle.classList.add(selfOptions[selected].enabled ? "animate-on" : "animate-off");
+      toggle.classList.add(items[selected].enabled ? "animate-on" : "animate-off");
       toggle.addEventListener("animationend", () => {
         toggle.classList.remove("animate-on", "animate-off");
       }, { once: true });
     }
   }
+
   function showToast(message = "Démo visuelle — aucune action de jeu") {
     toast.textContent = message;
     toast.classList.add("show");
     clearTimeout(toastTimer);
     toastTimer = setTimeout(() => toast.classList.remove("show"), 1400);
   }
+
+  function enterSelected() {
+    if (view === "self" || (view === "online" && onlineTabIndex === 0)) {
+      toggleSelected();
+      return;
+    }
+    if (view === "online" && onlineTabIndex === 1) {
+      showToast(selected === 0
+        ? "Kill Player — aperçu visuel uniquement"
+        : "Teleport to Player — aperçu visuel uniquement");
+      return;
+    }
+    if (view === "main" && tabs[tabIndex] === "Main") {
+      if (selected === 0) {
+        view = "self";
+        selected = 0;
+        render();
+      } else if (selected === 2) {
+        view = "online";
+        onlineTabIndex = 0;
+        selected = 0;
+        render();
+      } else {
+        showToast();
+      }
+      return;
+    }
+    showToast();
+  }
+
   document.addEventListener("keydown", e => {
-    if (e.key === "ArrowUp") { e.preventDefault(); move(-1); }
-    else if (e.key === "ArrowDown") { e.preventDefault(); move(1); }
-    else if (e.key.toLowerCase() === "a") switchTab(-1);
-    else if (e.key.toLowerCase() === "e") switchTab(1);
-    else if (e.key === "Enter") {
+    if (e.key === "ArrowUp") {
       e.preventDefault();
-      if (inSelfOptions) toggleSelected();
-      else if (tabs[tabIndex] === "Main" && selected === 0) { inSelfOptions = true; selected = 0; render(); }
-      else showToast();
-    }
-    else if (e.key === "Escape" || e.key === "Backspace") {
-      if (inSelfOptions) { e.preventDefault(); inSelfOptions = false; selected = 0; render(); }
+      move(-1);
+    } else if (e.key === "ArrowDown") {
+      e.preventDefault();
+      move(1);
+    } else if (e.key.toLowerCase() === "a") {
+      switchTab(-1);
+    } else if (e.key.toLowerCase() === "e") {
+      switchTab(1);
+    } else if (e.key === "Enter") {
+      e.preventDefault();
+      enterSelected();
+    } else if (e.key === "Escape" || e.key === "Backspace") {
+      if (view !== "main") {
+        e.preventDefault();
+        view = "main";
+        selected = 0;
+        render();
+      }
     }
   });
-  document.querySelectorAll(".top-tab").forEach((el, i) => {
-    el.addEventListener("click", () => { inSelfOptions = false; tabIndex = i; selected = 0; render(); });
+
+  topTabs.forEach((el, i) => {
+    el.addEventListener("click", () => {
+      if (view === "online") {
+        onlineTabIndex = i;
+      } else if (view === "main") {
+        tabIndex = i;
+      }
+      selected = 0;
+      render();
+    });
   });
+
   render();
 })();
 </script>
