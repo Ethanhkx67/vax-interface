@@ -92,6 +92,64 @@
   .content.bump-down .list { animation:bumpDown .16s ease; }
   @keyframes bumpUp { from{transform:translateY(7px);opacity:.65} to{transform:translateY(0);opacity:1} }
   @keyframes bumpDown { from{transform:translateY(-7px);opacity:.65} to{transform:translateY(0);opacity:1} }
+
+  .option-row {
+    height:31px; padding:0 10px 0 11px; display:flex; align-items:center;
+    justify-content:space-between; color:#d7d1de; font-size:10.5px;
+    border-left:3px solid transparent;
+    transition:background .16s ease, color .16s ease, border-color .16s ease;
+  }
+  .option-row.selected {
+    color:white; border-left-color:var(--purple-bright);
+    background:linear-gradient(90deg,rgba(160,0,255,.58),rgba(160,0,255,.16));
+    text-shadow:0 0 8px rgba(218,160,255,.45);
+  }
+  .toggle {
+    width:35px; height:17px; border-radius:12px; position:relative; flex:none;
+    background:linear-gradient(180deg,#55515d,#38343f);
+    border:1px solid rgba(255,255,255,.10);
+    box-shadow:inset 0 1px 3px rgba(0,0,0,.35);
+    transition:background .18s ease, box-shadow .18s ease;
+  }
+  .toggle::after {
+    content:""; position:absolute; width:11px; height:11px; top:2px; left:2px;
+    border-radius:50%; background:#aaa5b1; box-shadow:0 1px 3px rgba(0,0,0,.45);
+    transition:transform .18s ease, background .18s ease;
+  }
+  .toggle.on {
+    background:linear-gradient(90deg,#6800a8,#a000ff,#c04aff);
+    box-shadow:0 0 8px rgba(160,0,255,.35), inset 0 1px 2px rgba(255,255,255,.15);
+  }
+  .toggle.on::after { transform:translateX(18px); background:#fff; }
+  /* Petit retour visuel au changement d'état */
+  .toggle.animate-on { animation: toggleGlow .32s ease-out; }
+  .toggle.animate-on::after { animation: knobPop .32s cubic-bezier(.2,.8,.25,1.25); }
+  .toggle.animate-off { animation: toggleDim .24s ease-out; }
+  .toggle.animate-off::after { animation: knobReturn .24s ease-out; }
+  @keyframes toggleGlow {
+    0% { box-shadow:0 0 0 rgba(160,0,255,0), inset 0 1px 2px rgba(255,255,255,.15); }
+    55% { box-shadow:0 0 13px rgba(192,74,255,.75), inset 0 1px 2px rgba(255,255,255,.2); }
+    100% { box-shadow:0 0 8px rgba(160,0,255,.35), inset 0 1px 2px rgba(255,255,255,.15); }
+  }
+  @keyframes knobPop {
+    0% { transform:translateX(0) scale(.85); }
+    65% { transform:translateX(20px) scale(1.12); }
+    100% { transform:translateX(18px) scale(1); }
+  }
+  @keyframes toggleDim {
+    0% { box-shadow:0 0 8px rgba(160,0,255,.35); }
+    100% { box-shadow:inset 0 1px 3px rgba(0,0,0,.35); }
+  }
+  @keyframes knobReturn {
+    0% { transform:translateX(18px) scale(1.08); }
+    100% { transform:translateX(0) scale(1); }
+  }
+  @media (prefers-reduced-motion: reduce) {
+    .toggle.animate-on, .toggle.animate-off,
+    .toggle.animate-on::after, .toggle.animate-off::after { animation:none; }
+  }
+  .sub-hint { margin:12px 11px; color:#81778b; font-size:9px; }
+
   .note {
     margin:13px 12px; padding:10px; border:1px solid rgba(174,89,255,.3);
     background:rgba(150,0,255,.07); color:#cfc4da; font-size:10px; line-height:1.5;
@@ -125,7 +183,12 @@
     Bypasses: ["Aperçu visuel uniquement", "Aucun contournement actif"],
     Settings: ["Interface Scale", "Animation", "Accent Color", "Keyboard Controls", "About VAX"]
   };
-  let tabIndex = 0, selected = 0;
+  // Options purement visuelles : aucun effet sur le jeu.
+  const selfOptions = [
+    { label: "God Mode", enabled: false },
+    { label: "Invisibility", enabled: false }
+  ];
+  let tabIndex = 0, selected = 0, inSelfOptions = false;
   const list = document.getElementById("list");
   const page = document.getElementById("page");
   const subbar = document.getElementById("subbar");
@@ -134,39 +197,65 @@
   let toastTimer;
 
   function render() {
-    const tab = tabs[tabIndex], items = entries[tab];
-    subbar.textContent = tab;
+    const tab = tabs[tabIndex];
+    const items = inSelfOptions ? selfOptions : entries[tab];
+    subbar.textContent = inSelfOptions ? "Self Options" : tab;
     document.querySelectorAll(".top-tab").forEach((el, i) => el.classList.toggle("active", i === tabIndex));
     list.innerHTML = "";
-    items.forEach((label, i) => {
+
+    items.forEach((item, i) => {
       const row = document.createElement("div");
-      row.className = "item" + (i === selected ? " selected" : "");
+      row.className = (inSelfOptions ? "option-row" : "item") + (i === selected ? " selected" : "");
       const name = document.createElement("span");
-      name.textContent = label;
-      const arrow = document.createElement("span");
-      arrow.className = "arrow";
-      arrow.textContent = (tab === "Main" || (tab === "Settings" && i !== 4)) ? "›" : "";
-      row.append(name, arrow);
+      name.textContent = inSelfOptions ? item.label : item;
+      row.appendChild(name);
+
+      if (inSelfOptions) {
+        const toggle = document.createElement("span");
+        toggle.className = "toggle" + (item.enabled ? " on" : "");
+        toggle.setAttribute("aria-label", item.label + (item.enabled ? " activé" : " désactivé"));
+        row.appendChild(toggle);
+      } else {
+        const arrow = document.createElement("span");
+        arrow.className = "arrow";
+        arrow.textContent = (tab === "Main" || (tab === "Settings" && i !== 4)) ? "›" : "";
+        row.append(name, arrow);
+      }
       list.appendChild(row);
     });
     page.textContent = `${selected + 1} / ${items.length}`;
   }
+
   function animate(direction) {
     content.classList.remove("bump-up", "bump-down");
     void content.offsetWidth;
     content.classList.add(direction < 0 ? "bump-up" : "bump-down");
   }
   function move(delta) {
-    const items = entries[tabs[tabIndex]];
+    const items = inSelfOptions ? selfOptions : entries[tabs[tabIndex]];
     const next = Math.max(0, Math.min(items.length - 1, selected + delta));
     if (next !== selected) { selected = next; animate(delta); render(); }
   }
   function switchTab(delta) {
+    inSelfOptions = false;
     tabIndex = (tabIndex + delta + tabs.length) % tabs.length;
     selected = 0;
     render();
   }
-  function showToast() {
+  function toggleSelected() {
+    if (!inSelfOptions) return;
+    selfOptions[selected].enabled = !selfOptions[selected].enabled;
+    render();
+    const toggle = list.querySelectorAll(".toggle")[selected];
+    if (toggle) {
+      toggle.classList.add(selfOptions[selected].enabled ? "animate-on" : "animate-off");
+      toggle.addEventListener("animationend", () => {
+        toggle.classList.remove("animate-on", "animate-off");
+      }, { once: true });
+    }
+  }
+  function showToast(message = "Démo visuelle — aucune action de jeu") {
+    toast.textContent = message;
     toast.classList.add("show");
     clearTimeout(toastTimer);
     toastTimer = setTimeout(() => toast.classList.remove("show"), 1400);
@@ -176,10 +265,18 @@
     else if (e.key === "ArrowDown") { e.preventDefault(); move(1); }
     else if (e.key.toLowerCase() === "a") switchTab(-1);
     else if (e.key.toLowerCase() === "e") switchTab(1);
-    else if (e.key === "Enter") showToast();
+    else if (e.key === "Enter") {
+      e.preventDefault();
+      if (inSelfOptions) toggleSelected();
+      else if (tabs[tabIndex] === "Main" && selected === 0) { inSelfOptions = true; selected = 0; render(); }
+      else showToast();
+    }
+    else if (e.key === "Escape" || e.key === "Backspace") {
+      if (inSelfOptions) { e.preventDefault(); inSelfOptions = false; selected = 0; render(); }
+    }
   });
   document.querySelectorAll(".top-tab").forEach((el, i) => {
-    el.addEventListener("click", () => { tabIndex = i; selected = 0; render(); });
+    el.addEventListener("click", () => { inSelfOptions = false; tabIndex = i; selected = 0; render(); });
   });
   render();
 })();
